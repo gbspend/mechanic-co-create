@@ -32,8 +32,10 @@ parameter to give it a meaning that is checked on load:
     "type"    an entity type: a [section] name, or an engine type like _tile
     "spawn"   an entity type that can be spawned (not an engine type like _tile)
     "button"  a BIND name or a key name
-    "dir"     LEFT, RIGHT, -1 or 1
-    "dir4"    UP, DOWN, LEFT or RIGHT (grid directions)
+    "dir"     UP, DOWN, LEFT, RIGHT, -1 or 1
+    "dir4"    UP, DOWN, LEFT, RIGHT, FACING (self's) or RANDOM_DIR (grid directions)
+    "cell"    a dir4 or HERE (our own cell)
+    "count_compare"  a type and a comparison such as dot == 0
     "count"   a whole number of frames, 1 or more (no RANDOM)
     "var"     a var name: built-in (_xvel ...) or rule-made (ammo ...)
     "compare" a comparison such as hp <= 0 (becomes a Compare)
@@ -57,7 +59,7 @@ import pygame
 
 TRIGGERS = {}
 EFFECTS = {}
-STOMP_TOLERANCE = 6       # px: how far below a hitbox top a FROM_ABOVE still counts
+STOMP_TOLERANCE = 6       # px: how far past a hitbox edge a FROM still counts
 
 
 class RuleError(Exception):
@@ -209,11 +211,6 @@ def t_on_ground(ent, ctx):
     return ent.on_ground
 
 
-@trigger("IN_AIR")
-def t_in_air(ent, ctx):
-    return not ent.on_ground
-
-
 @trigger("RISING")
 def t_rising(ent, ctx):
     return ent.vy < 0
@@ -236,11 +233,6 @@ def t_start(ent, ctx):
 
 def _ahead_x(ent):
     return ent.rect.right if ent.facing > 0 else ent.rect.left - 1
-
-
-@trigger("WALL_AHEAD")
-def t_wall_ahead(ent, ctx):
-    return ctx.solid_at(_ahead_x(ent), ent.rect.centery)
 
 
 @trigger("LEDGE_AHEAD")
@@ -283,32 +275,70 @@ def t_is(ent, ctx, e: "ref", kind: "type"):
     return e.kind == kind or (kind == "_tile" and getattr(e, "is_tile", False))
 
 
-@trigger("FROM_ABOVE")
-def t_from_above(ent, ctx, e: "ref"):
-    """e's feet were above my hitbox top last frame (i.e. e landed on me)."""
-    return e.prev_bottom <= ent.hitbox.top + STOMP_TOLERANCE
-
-
-@trigger("FROM_BELOW")
-def t_from_below(ent, ctx, e: "ref"):
-    """e's head was below my hitbox bottom last frame (i.e. e hit me from underneath)."""
-    return e.prev_top >= ent.hitbox.bottom - STOMP_TOLERANCE
+@trigger("FROM")
+def t_from(ent, ctx, e: "ref", direction: "dir4"):
+    """e came at us from that side: last frame, e's near edge was beyond our
+    hitbox edge on that side. FROM(e, UP): e landed on us; DOWN: hit us from under."""
+    hb, d = ent.hitbox, _pick(direction)
+    if d == "UP":
+        return e.prev_bottom <= hb.top + STOMP_TOLERANCE
+    if d == "DOWN":
+        return e.prev_top >= hb.bottom - STOMP_TOLERANCE
+    if d == "LEFT":
+        return e.prev_right <= hb.left + STOMP_TOLERANCE
+    return e.prev_left >= hb.right - STOMP_TOLERANCE
 
 
 # --- grid: tile-sized cells, usable alongside pixel movement
 DIRS4 = {"UP": (0, -1), "DOWN": (0, 1), "LEFT": (-1, 0), "RIGHT": (1, 0)}   # (col, screen row) steps
+CELL_DIRS = dict(DIRS4, HERE=(0, 0))
+OPPOSITE = {"UP": "DOWN", "DOWN": "UP", "LEFT": "RIGHT", "RIGHT": "LEFT"}
+
+
+def _pick(direction):
+    """RANDOM_DIR rolls one of the four directions each time it's used."""
+    return random.choice(list(DIRS4)) if direction == "RANDOM_DIR" else direction
 
 
 def _neighbor(ent, ctx, direction):
     c, r = ctx.cell_of(ent)
-    dc, dr = DIRS4[direction]
+    dc, dr = CELL_DIRS[direction]
     return c + dc, r + dr
 
 
 @trigger("BLOCKED")
 def t_blocked(ent, ctx, direction: "dir4"):
-    """The next grid cell that way holds a solid tile."""
-    return ctx.cell_solid(*_neighbor(ent, ctx, direction))
+    """The next grid cell that way holds a solid tile or a solid entity, and we're
+    up against it: lined up in our own cell, or (pixel movers) about touching it.
+    BLOCKED(FACING) is the wall-ahead check."""
+    direction = _pick(direction)
+    c, r = _neighbor(ent, ctx, direction)
+    return ctx.cell_solid(c, r) and ctx.front_gap(ent, direction, c, r) <= 1
+
+
+@trigger("AT")
+def t_at(ent, ctx, direction: "cell", e: "bind"):
+    """e = each tile or entity in the next cell that way (HERE: our own cell).
+    A gliding entity counts as being in the cell it's stepping into."""
+    c, r = _neighbor(ent, ctx, _pick(direction))
+    return [o for o in ctx.occupants(c, r) if o is not ent]
+
+
+@trigger("NEAREST")
+def t_nearest(ent, ctx, e: "bind", kind: "type"):
+    """e = the closest entity of that type (center to center), if there is one."""
+    ax, ay = ent.rect.center
+    best = [o for o in ctx.entities() if o is not ent and not o.dead and o.kind == kind]
+    if not best:
+        return []
+    return [min(best, key=lambda o: (o.rect.centerx - ax) ** 2 + (o.rect.centery - ay) ** 2)]
+
+
+@trigger("COUNT")
+def t_count(ent, ctx, cmp: "count_compare"):
+    """How many live entities or tiles of a type exist, e.g. COUNT(dot == 0)."""
+    value = cmp.value.roll() if isinstance(cmp.value, Random) else cmp.value
+    return COMPARE_OPS[cmp.op](ctx.count(cmp.var), value)
 
 
 @trigger("STEPPING")
@@ -334,6 +364,7 @@ def _set_ypos(ent, ctx, v):
 
 def _set_facing(ent, ctx, v):
     ent.facing = 1 if v >= 0 else -1
+    ent.face_dir = "RIGHT" if v >= 0 else "LEFT"
 
 
 def _get_col(ent, ctx):
@@ -413,17 +444,24 @@ def t_check(ent, ctx, cmp: "compare"):
 
 @effect("FACE")
 def e_face(ent, ctx, direction: "dir"):
-    ent.facing = {"LEFT": -1, "RIGHT": 1}.get(direction) or int(direction)
+    """Face a direction. UP / DOWN only change FACING; the sprite keeps its side."""
+    _face(ent, {-1: "LEFT", 1: "RIGHT"}.get(direction, direction))
+
+
+def _face(ent, direction):
+    ent.face_dir = direction
+    if direction in ("LEFT", "RIGHT"):
+        ent.facing = DIRS4[direction][0]
 
 
 @effect("FACE_TOWARD")
 def e_face_toward(ent, ctx, e: "ref"):
-    ent.facing = 1 if e.rect.centerx >= ent.rect.centerx else -1
+    _face(ent, "RIGHT" if e.rect.centerx >= ent.rect.centerx else "LEFT")
 
 
 @effect("TURN")
 def e_turn(ent, ctx):
-    ent.facing = -ent.facing
+    _face(ent, OPPOSITE[ent.face_dir])
 
 
 @effect("STAND_ON")
@@ -444,13 +482,13 @@ def e_stand_on(ent, ctx, e: "ref"):
 def e_step(ent, ctx, direction: "dir4", frames=0):
     """Move one grid cell, if that cell isn't solid. Lines up with the current
     cell first. frames > 0 glides there over that many frames (velocity is
-    ignored meanwhile); 0 jumps there at once. LEFT / RIGHT also set facing."""
+    ignored meanwhile); 0 jumps there at once. Also faces that way."""
     if getattr(ent, "static", False) or ent.step is not None:
         return
+    direction = _pick(direction)
     c, r = ctx.cell_of(ent)
     tc, tr = _neighbor(ent, ctx, direction)
-    if direction in ("LEFT", "RIGHT"):
-        ent.facing = DIRS4[direction][0]
+    _face(ent, direction)
     if ctx.cell_solid(tc, tr):
         return
     ent.vx = ent.vy = 0.0
@@ -461,11 +499,44 @@ def e_step(ent, ctx, direction: "dir4", frames=0):
     else:
         _place(ent, sx, sy)
         ent.step = [sx, sy, tx, ty, int(frames), 0]
+        ent.step_cell = (tc, tr)
 
 
 def _place(ent, x, y):
     ent.fx, ent.fy = float(x), float(y)
     ent.rect.topleft = (round(x), round(y))
+
+
+@effect("PATH_STEP")
+def e_path_step(ent, ctx, e: "ref", frames=0):
+    """STEP one cell along a shortest grid path to e (around solid cells)."""
+    direction = ctx.path_dir(ent, e)
+    if direction is not None:
+        e_step(ent, ctx, direction, frames)
+
+
+@effect("MOVE_TOWARD")
+def e_move_toward(ent, ctx, e: "ref", speed):
+    """Set velocity to speed px/frame straight at e's center (any direction)."""
+    dx = e.rect.centerx - ent.rect.centerx
+    dy = e.rect.centery - ent.rect.centery
+    dist = (dx * dx + dy * dy) ** 0.5
+    if dist > 0:
+        ent.vx, ent.vy = dx / dist * speed, dy / dist * speed
+
+
+@effect("BECOME")
+def e_become(ent, ctx, kind: "spawn"):
+    """Turn into another type: its rules, sprite and options from next frame,
+    keeping position, vars and timers. Its age restarts, so START, AUTO(n) and
+    AFTER count from the change. The player can't change type."""
+    ctx.become(ent, kind)
+
+
+@effect("WIN")
+def e_win(ent, ctx):
+    """The world is cleared: play stops and a banner shows."""
+    ctx.win()
 
 
 @effect("WALK")
@@ -534,6 +605,8 @@ class Call:
                 out.append(env[a.name])
             elif isinstance(a, Random):
                 out.append(a.roll())
+            elif a == "FACING":                  # always self's facing, even inside e(...)
+                out.append(env["self"].face_dir)
             else:
                 out.append(a)
         return out
@@ -594,6 +667,7 @@ class Rule:
 class RuleSet:
     bindings: dict = field(default_factory=dict)
     buffers: dict = field(default_factory=dict)    # BIND name -> (group id, frames), from BUFFER lines
+    coyote: dict = field(default_factory=dict)     # entity type -> coyote frames, from COYOTE lines
     sections: dict = field(default_factory=dict)   # section name (entity type) -> [Rule]
     options: dict = field(default_factory=dict)    # section name -> {"sprite", "hitbox", "tile", "solid"}
 
@@ -602,7 +676,7 @@ class RuleSet:
 
     def run(self, section, ent, ctx):
         for rule in self.sections.get(section, ()):
-            if ent.dead:          # once DIE runs, the rest of the list is skipped
+            if ent.dead or ent.kind != section:   # after DIE or BECOME, skip the rest
                 break
             rule.run(ent, ctx)
 
@@ -672,7 +746,11 @@ class Parser:
                 self.err(f"{name!r} is not a {kind}; to use a variable write {name}(SOMETHING)")
             if name not in bound:
                 self.err(f"variable {name!r} is used before anything binds it (e.g. COLLIDE({name}))")
+            before = set(bound)
             inner = self.call(argstr.strip(), registry, kind, bound, False)
+            var = inner.args[inner.spec.binds].name if inner.spec.binds is not None else None
+            if neg and var is not None and var not in before:
+                self.err(f"can't bind {var!r} inside a negated trigger ({text!r})")
             if inner.target:
                 self.err(f"nested variables aren't supported ({text!r})")
             inner.target, inner.negate = name, bool(neg)
@@ -725,10 +803,25 @@ class Parser:
                 args[i] = Compare(var, op, value)
             elif k == "count" and not (isinstance(a, float) and a >= 1 and a == int(a)):
                 self.err(f"{name} expects a whole number of frames, 1 or more, got {a!r}")
-            elif k == "dir4" and a not in DIRS4:
-                self.err(f"{name} expects UP, DOWN, LEFT or RIGHT, got {a!r}")
-            elif k == "dir" and a not in ("LEFT", "RIGHT", -1, 1):
-                self.err(f"{name} expects LEFT, RIGHT, -1 or 1, got {a!r}")
+            elif k == "count_compare":
+                cm = COMPARE_RE.match(a) if isinstance(a, str) else None
+                if not cm:
+                    self.err(f"{name} expects a type and a comparison like {name}(dot == 0), got {a!r}")
+                kind_name, op, rhs = cm.groups()
+                try:
+                    value = parse_arg(rhs.strip())
+                except RuleError as err:
+                    self.err(str(err))
+                if isinstance(value, str):
+                    self.err(f"{name}: compare against a number or RANDOM, got {rhs.strip()!r}")
+                self.checks.append(("type", kind_name, self.lineno))
+                args[i] = Compare(kind_name, op, value)
+            elif k == "dir4" and a not in list(DIRS4) + ["RANDOM_DIR", "FACING"]:
+                self.err(f"{name} expects UP, DOWN, LEFT, RIGHT, FACING or RANDOM_DIR, got {a!r}")
+            elif k == "cell" and a not in list(CELL_DIRS) + ["RANDOM_DIR", "FACING"]:
+                self.err(f"{name} expects UP, DOWN, LEFT, RIGHT, FACING, HERE or RANDOM_DIR, got {a!r}")
+            elif k == "dir" and a not in list(DIRS4) + [-1, 1]:
+                self.err(f"{name} expects UP, DOWN, LEFT, RIGHT, -1 or 1, got {a!r}")
             elif k in ("type", "spawn", "button"):
                 self.checks.append((k, a, self.lineno))
         return Call(name, spec, tuple(args), bool(neg))
@@ -746,7 +839,7 @@ class Parser:
             self.err(f"{fn}: {a!r} is an entity variable in this rule; to change a var on it write {a}({fn}(...))")
 
 
-SECTION_RE = re.compile(r"^\[\s*([A-Za-z][A-Za-z0-9_]*)\s*(?::(.*))?\]$")
+SECTION_RE = re.compile(r"^\[\s*([A-Za-z][A-Za-z0-9_]*|_tile)\s*(?::(.*))?\]$")
 
 
 def parse_options(text, lineno, sprites):
@@ -774,10 +867,15 @@ def parse_options(text, lineno, sprites):
                 err("hitbox scales the sprite size (1 = same size, 1.2 = 20% bigger); it must be more than 0")
         elif key == "solid" and val in ("0", "1"):
             opts["solid"] = val == "1"
+        elif key == "hud" and val:
+            names = val.split()
+            for n in names:
+                if not VAR_RE.match(n) or (n.startswith("_") and n not in BUILTIN_VARS):
+                    err(f"hud lists var names, got {n!r}")
+            opts["hud"] = names
         else:
-            err(f"unknown section option {part!r}. Options: sprite=NAME, hitbox=N, tile, solid=0|1")
-    if "solid" in opts and not opts.get("tile"):
-        err("solid=... only applies to tile types (add the 'tile' option)")
+            err(f"unknown section option {part!r}. Options: sprite=NAME, hitbox=N, tile, "
+                f"solid=0|1, hud=VAR VAR ...")
     if "hitbox" in opts and opts.get("tile"):
         err("tiles use their whole cell; hitbox=... only applies to entities")
     return opts
@@ -804,6 +902,10 @@ def load_rules(path, engine_types=(), sprites=None):
                 section = m.group(1).lower()
                 rs.sections.setdefault(section, [])
                 opts = parse_options(m.group(2), lineno, sprites)
+                if section == "_tile":
+                    if set(opts) - {"sprite"}:
+                        raise RuleError(f"line {lineno}: [_tile] only takes sprite=NAME")
+                    opts["tile"] = True
                 if opts:
                     rs.options.setdefault(section, {}).update(opts)
                 continue
@@ -819,8 +921,8 @@ def load_rules(path, engine_types=(), sprites=None):
                     codes.add(code)
                 rs.bindings[name.strip()] = codes
                 continue
-            if line.upper().startswith("BUFFER "):
-                names, sep, frames = line[7:].partition(":")
+            if line.upper().startswith("BUFFER") and line[6:7] in (" ", ":"):
+                names, sep, frames = line[6:].partition(":")
                 names = names.split()
                 try:
                     n = float(frames)
@@ -834,6 +936,23 @@ def load_rules(path, engine_types=(), sprites=None):
                         raise RuleError(f"line {lineno}: {name!r} is already in a BUFFER line")
                     rs.buffers[name] = (lineno, int(n))
                     checks.append(("buffer", name, lineno))
+                continue
+            if line.upper().startswith("COYOTE") and line[6:7] in (" ", ":"):
+                names, sep, frames = line[6:].partition(":")
+                names = names.split()
+                try:
+                    n = float(frames)
+                except ValueError:
+                    n = -1
+                if not sep or not names or n < 0 or n != int(n):
+                    raise RuleError(f"line {lineno}: COYOTE needs 'COYOTE type type ...: frames', "
+                                    f"frames a whole number 0 or more")
+                for name in names:
+                    if name in rs.coyote:
+                        raise RuleError(f"line {lineno}: {name!r} is already in a COYOTE line")
+                    rs.coyote[name] = int(n)
+                    checks.append(("type", name, lineno))
+                    checks.append(("coyote", name, lineno))
                 continue
             if "->" not in line:
                 raise RuleError(f"line {lineno}: expected 'TRIGGER -> EFFECT', got {line!r}")
@@ -858,7 +977,11 @@ def load_rules(path, engine_types=(), sprites=None):
         if kind == "spawn" and value.startswith("_"):
             raise RuleError(f"line {lineno}: can't SPAWN engine type {value!r}")
         if kind == "spawn" and rs.is_tile(value):
-            raise RuleError(f"line {lineno}: can't SPAWN tile type {value!r}")
+            raise RuleError(f"line {lineno}: can't SPAWN or BECOME tile type {value!r}")
+        if kind == "spawn" and value == "player":
+            raise RuleError(f"line {lineno}: can't SPAWN or BECOME the player")
+        if kind == "coyote" and (rs.is_tile(value) or value.startswith("_")):
+            raise RuleError(f"line {lineno}: COYOTE is for entity types; {value!r} is a tile type")
         if kind == "buffer" and value not in rs.bindings:
             raise RuleError(f"line {lineno}: BUFFER lists BIND names; {value!r} has no BIND line")
         if kind == "button" and not (isinstance(value, str) and (value in rs.bindings or key_code(value))):

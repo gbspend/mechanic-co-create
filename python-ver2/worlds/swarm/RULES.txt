@@ -1,0 +1,53 @@
+# SWARM: top-down survival. Move in 8 directions; your wand fires by itself at
+# the nearest swarmer in range. Swarmers home in on you; each touch costs 1 hp.
+# A second wand joins at 40 kills. Spawners speed up each minute. Last 3 minutes.
+# Shows off: free 2D movement, NEAREST, MOVE_TOWARD, BECOME tiers, COUNT, WIN, hud.
+# Vocabulary reference: the base RULES.txt (two folders up).
+
+BIND left:  LEFT A
+BIND right: RIGHT D
+BIND up:    UP W
+BIND down:  DOWN S
+
+[_tile: sprite=wall]
+
+[player: hud=hp score time]
+START -> SET(hp, 5)
+AUTO -> SET(_xvel, 0), SET(_yvel, 0)
+BUTTON_HELD(left)  -> ADD(_xvel, -3), FACE(LEFT)
+BUTTON_HELD(right) -> ADD(_xvel, 3), FACE(RIGHT)
+BUTTON_HELD(up)    -> ADD(_yvel, 3)
+BUTTON_HELD(down)  -> ADD(_yvel, -3)
+AUTO(60) -> ADD(time, 1)
+
+READY(wand) & NEAREST(e, swarmer) & NEAR(e, 280) -> SPAWN(bolt), COOLDOWN(wand, 35)
+CHECK(score >= 40) & READY(wand2) & NEAREST(e, swarmer) & NEAR(e, 280) -> SPAWN(bolt), COOLDOWN(wand2, 35)
+START -> COOLDOWN(wand2, 17)          # so the two wands alternate
+
+COLLIDE(e) & IS(e, swarmer) & READY(hurt) -> ADD(hp, -1), COOLDOWN(hurt, 45)
+CHECK(hp <= 0) -> DIE
+CHECK(time >= 180) -> WIN
+
+[bolt: sprite=spark]
+START & NEAREST(e, swarmer) -> MOVE_TOWARD(e, 7)
+COLLIDE(t) & IS(t, _tile) -> DIE
+AFTER(70) -> DIE
+
+[swarmer: sprite=flyer]
+NEAREST(p, player) -> MOVE_TOWARD(p, 1.3), FACE_TOWARD(p)
+COLLIDE(b) & IS(b, bolt) & b(OWNER(o)) -> DIE, b(DIE), o(ADD(score, 1))
+
+# Spawners: invisible, three speeds. BECOME restarts the age, so each AFTER
+# counts a minute from the last change.
+[spawner: sprite=none]
+START & NEAREST(p, player) -> FACE_TOWARD(p)
+START -> COOLDOWN(t, RANDOM(30, 150))
+READY(t) & COUNT(swarmer < 60) -> SPAWN(swarmer), COOLDOWN(t, RANDOM(150, 240))
+AFTER(3600) -> BECOME(spawner2)
+
+[spawner2: sprite=none]
+READY(t) & COUNT(swarmer < 80) -> SPAWN(swarmer), COOLDOWN(t, RANDOM(70, 130))
+AFTER(3600) -> BECOME(spawner3)
+
+[spawner3: sprite=none]
+READY(t) & COUNT(swarmer < 100) -> SPAWN(swarmer), COOLDOWN(t, RANDOM(30, 70))

@@ -5,15 +5,16 @@ behavior; see rules.py for the grammar). The base world is this directory;
 more live in worlds/<name>/. The engine only moves things, collides them with
 tiles, and senses contacts.
 
-    python platformer.py              play the base world
-    python platformer.py -w <name>    play worlds/<name>
-    python platformer.py -p           start at the world select list
+    python engine.py              play the base world
+    python engine.py -w <name>    play worlds/<name>
+    python engine.py -p           start at the world select list
 
 Keys: R reloads the world's files and restarts, P opens world select, Esc quits.
 Movement keys come from the world's RULES.txt (BIND lines).
 """
 import argparse
 import sys
+from collections import deque
 from pathlib import Path
 
 import pygame
@@ -35,6 +36,7 @@ HITBOX_SCALE = 0.7        # enemy hitbox size relative to its sprite, centered
 
 # Feel, independent of RULES.txt
 COYOTE_FRAMES = 6         # player still counts as ON_GROUND this many frames after walking off a ledge
+                          # (default; COYOTE lines in RULES.txt set it per type)
 BUFFER_FRAMES = 6         # a button press stays live this many frames until a rule uses it
                           # (default; BUFFER lines in RULES.txt set it per button)
 
@@ -95,6 +97,50 @@ def make_spikes_sprite():
         tip = [(x, TILE - 6), (x + 4, 4), (x + 8, TILE - 6)]
         pygame.draw.polygon(surf, (200, 200, 210), tip)
         pygame.draw.polygon(surf, (60, 60, 70), tip, 1)
+    return surf
+
+
+def make_wall_tile():
+    surf = pygame.Surface((TILE, TILE))
+    surf.fill((40, 50, 120))
+    pygame.draw.rect(surf, (90, 110, 210), surf.get_rect(), 3)
+    return surf
+
+
+def make_goal_tile():
+    surf = pygame.Surface((TILE, TILE), pygame.SRCALPHA)
+    pygame.draw.rect(surf, (255, 220, 60), (5, 5, TILE - 10, TILE - 10), 3, border_radius=4)
+    pygame.draw.line(surf, (255, 220, 60), (11, 11), (TILE - 12, TILE - 12), 2)
+    pygame.draw.line(surf, (255, 220, 60), (TILE - 12, 11), (11, TILE - 12), 2)
+    return surf
+
+
+def make_crate_sprite(done):
+    surf = pygame.Surface((30, 30))
+    surf.fill((80, 170, 80) if done else (165, 110, 55))
+    edge = (30, 80, 30) if done else (90, 55, 20)
+    pygame.draw.rect(surf, edge, surf.get_rect(), 3)
+    pygame.draw.line(surf, edge, (3, 3), (26, 26), 3)
+    pygame.draw.line(surf, edge, (26, 3), (3, 26), 3)
+    return surf
+
+
+def make_dot_sprite(size, color):
+    surf = pygame.Surface((size, size), pygame.SRCALPHA)
+    pygame.draw.circle(surf, color, (size // 2, size // 2), size // 2)
+    return surf
+
+
+def make_ghost_sprite(frame, body):
+    surf = pygame.Surface((26, 28), pygame.SRCALPHA)
+    pygame.draw.ellipse(surf, body, (0, 0, 26, 24))
+    pygame.draw.rect(surf, body, (0, 12, 26, 12))
+    for i in range(4):                                                       # wavy hem
+        x = i * 7 + (3 if frame else 0)
+        pygame.draw.circle(surf, body, (min(x, 23), 24), 4)
+    for ex in (6, 15):
+        pygame.draw.ellipse(surf, (255, 255, 255), (ex, 7, 6, 8))
+        pygame.draw.rect(surf, (20, 20, 80), (ex + 2, 10, 3, 4))
     return surf
 
 
@@ -189,6 +235,7 @@ class Entity:
         self.home = (x, y)
         self.vx = self.vy = 0.0
         self.facing = 1
+        self.face_dir = "RIGHT"           # FACING: any of the four directions
         self.on_ground = False
         self.supported = False            # set by STAND_ON; counts as on_ground after move()
         self.coyote_frames = coyote_frames
@@ -198,10 +245,13 @@ class Entity:
         self.age = 0                      # frames since spawn
         self.prev_bottom = self.rect.bottom
         self.prev_top = self.rect.top
+        self.prev_left, self.prev_right = self.rect.left, self.rect.right
         self.dead = False
         self.owner = None                 # set by SPAWN(type, owner), read by OWNER(o)
         self.contacts = []                # entities and tiles touching us, sensed each frame (COLLIDE)
         self.step = None                  # [from x, from y, to x, to y, frames, done] while a STEP glides
+        self.step_cell = None             # the cell a STEP glide is heading into
+        self.solid = False                # [type: solid=1]: blocks STEP / BLOCKED and pixel movers
 
     @property
     def hitbox(self):
@@ -214,6 +264,7 @@ class Entity:
     def move(self, solids):
         self.prev_bottom = self.rect.bottom
         self.prev_top = self.rect.top
+        self.prev_left, self.prev_right = self.rect.left, self.rect.right
         if self.step is not None:
             self.glide(solids)
         else:
@@ -308,12 +359,14 @@ class Tile:
         self.fx, self.fy = float(self.rect.x), float(self.rect.y)
         self.vx = self.vy = 0.0
         self.facing = 1
+        self.face_dir = "RIGHT"           # FACING: any of the four directions
         self.on_ground = False
         self.timers = {}
         self.vars = {}
         self.age = 0
         self.prev_bottom = self.rect.bottom
         self.prev_top = self.rect.top
+        self.prev_left, self.prev_right = self.rect.left, self.rect.right
         self.dead = False
         self.owner = None
         self.contacts = []
@@ -344,6 +397,20 @@ def build_sprites():
         "ground": sprite([make_tile()], top=make_grass_tile()),
         "brick": sprite([make_brick_tile()]),
         "water": sprite([make_water_tile()]),
+        "wall": sprite([make_wall_tile()]),
+        "goal": sprite([make_goal_tile()]),
+        # top-down pieces
+        "crate": sprite([make_crate_sprite(False)], offset=(1, 2)),
+        "crate_done": sprite([make_crate_sprite(True)], offset=(1, 2)),
+        "dot": sprite([make_dot_sprite(6, (255, 230, 160))], offset=(13, 13)),
+        "pellet": sprite([make_dot_sprite(14, (255, 240, 120)), make_dot_sprite(12, (255, 240, 120))],
+                         offset=(9, 9), anim_rate=15),
+        "ghost": sprite([make_ghost_sprite(0, (230, 60, 60)), make_ghost_sprite(1, (230, 60, 60))],
+                        offset=(3, 4), anim_rate=8),
+        "scared": sprite([make_ghost_sprite(0, (60, 80, 230)), make_ghost_sprite(1, (60, 80, 230))],
+                         offset=(3, 4), anim_rate=8),
+        "spark": sprite([make_dot_sprite(8, (255, 250, 150))]),
+        "none": sprite([pygame.Surface((2, 2), pygame.SRCALPHA)]),
     }
 
 
@@ -469,14 +536,49 @@ class Game:
         k = self.sprite_for(kind)
         hitbox = self.rules.options.get(kind, {}).get("hitbox", k["hitbox"])
         ox, oy = k["offset"]
-        return Entity(kind, x + ox, y + oy, k["images"], k["anim_rate"], hitbox,
-                      COYOTE_FRAMES if kind == "player" else 0)
+        ent = Entity(kind, x + ox, y + oy, k["images"], k["anim_rate"], hitbox, self.coyote_for(kind))
+        ent.solid = self.rules.options.get(kind, {}).get("solid", False)
+        return ent
+
+    def coyote_for(self, kind):
+        """COYOTE type: n in RULES.txt, else COYOTE_FRAMES for the player and 0 for others."""
+        return self.rules.coyote.get(kind, COYOTE_FRAMES if kind == "player" else 0)
 
     def make_tile(self, kind, c, r):
         if kind == "_tile":
-            return Tile(c, r)
+            name = self.rules.options.get("_tile", {}).get("sprite", "ground")
+            return Tile(c, r, sprite=SPRITES[name])
         solid = self.rules.options.get(kind, {}).get("solid", True)
         return Tile(c, r, kind, self.sprite_for(kind), solid)
+
+    def become(self, ent, kind):
+        """BECOME: swap type, rules, sprite and options; keep place, vars, timers."""
+        if ent is self.player or ent.kind == kind:
+            return
+        k = self.sprite_for(kind)
+        opts = self.rules.options.get(kind, {})
+        ent.kind, ent.images, ent.anim_rate = kind, k["images"], k["anim_rate"]
+        ent.hitbox_scale = opts.get("hitbox", k["hitbox"])
+        ent.solid = opts.get("solid", False)
+        ent.coyote_frames = self.coyote_for(kind)
+        cx, bottom = ent.rect.centerx, ent.rect.bottom
+        ent.rect.size = ent.images[1][0].get_size()
+        ent.rect.midbottom = (cx, bottom)
+        ent.fx, ent.fy = float(ent.rect.x), float(ent.rect.y)
+        if ent.step is not None:          # keep gliding into the same cell
+            n, i = ent.step[4], ent.step[5]
+            ent.step = [ent.fx, ent.fy, *self.cell_topleft(ent, *ent.step_cell), n - i, 0]
+        ent.age = -1                      # move() makes it 0: START runs next frame
+
+    def win(self):
+        self.won = True
+
+    def count(self, kind):
+        """COUNT: live entities (and tiles) of a type. _tile counts every tile."""
+        n = sum(1 for e in self.entities() + self.spawned if e.kind == kind and not e.dead)
+        if kind == "_tile":
+            return n + len(self.tiles)
+        return n + sum(1 for t in self.tiles.values() if t.kind == kind)
 
     def spawn(self, kind, spawner, owner):
         """SPAWN: a new entity just in front of the spawner, facing the same way.
@@ -494,7 +596,8 @@ class Game:
         ent.fx, ent.fy = float(r.x), float(r.y)
         ent.home = r.topleft
         ent.prev_bottom, ent.prev_top = r.bottom, r.top
-        ent.facing = spawner.facing
+        ent.prev_left, ent.prev_right = r.left, r.right
+        ent.facing, ent.face_dir = spawner.facing, spawner.face_dir
         ent.owner = owner
         self.spawned.append(ent)
 
@@ -502,13 +605,72 @@ class Game:
         return self.cell_solid(int(px // TILE), int(py // TILE))
 
     # --- grid (cells are tiles; r counts screen rows from the top)
-    def cell_solid(self, c, r):
+    def tile_solid(self, c, r):
         t = self.tiles.get((c, r))
         return t is not None and t.solid
+
+    def cell_solid(self, c, r):
+        """A solid tile, or a solid entity occupying the cell."""
+        if self.tile_solid(c, r):
+            return True
+        return any(e.solid and not e.dead and self.occupied_cell(e) == (c, r) for e in self.entities())
+
+    def occupied_cell(self, ent):
+        """An entity's cell; while a STEP glides, the cell it's stepping into."""
+        return ent.step_cell if ent.step is not None else self.cell_of(ent)
+
+    def occupants(self, c, r):
+        """AT: the tile and the entities in a cell."""
+        out = [e for e in self.entities() if not e.dead and self.occupied_cell(e) == (c, r)]
+        t = self.tiles.get((c, r))
+        return out + ([t] if t is not None and not t.dead else [])
+
+    def path_dir(self, ent, target):
+        """PATH_STEP: first direction of a shortest path around solid cells (BFS)."""
+        start, goal = self.cell_of(ent), self.occupied_cell(target)
+        if start == goal:
+            return None
+        cols = len(self.level[0])
+        seen = {start: None}
+        queue = deque([start])
+        while queue:
+            cell = queue.popleft()
+            if cell == goal:
+                break
+            for name, (dc, dr) in rules.DIRS4.items():
+                nxt = (cell[0] + dc, cell[1] + dr)
+                if nxt in seen or not (0 <= nxt[0] < cols and 0 <= nxt[1] < self.rows):
+                    continue
+                if nxt != goal and self.cell_solid(*nxt):
+                    continue
+                seen[nxt] = (cell, name)
+                queue.append(nxt)
+        if goal not in seen:
+            return None
+        cell, first = goal, None
+        while seen[cell] is not None:
+            cell, first = seen[cell]
+        return first
 
     def cell_of(self, ent):
         """The cell holding an entity's bottom-center point."""
         return ent.rect.centerx // TILE, (ent.rect.bottom - 1) // TILE
+
+    def front_gap(self, ent, direction, c, r):
+        """BLOCKED: px from our front edge to neighbor cell (c, r). An entity at rest,
+        lined up in its own cell (as STEP leaves it), counts as against it (0); a
+        pixel mover just passing the cell's center doesn't."""
+        rect = ent.rect
+        tx, ty = self.cell_topleft(ent, *self.cell_of(ent))
+        if ent.vx == 0 and ent.vy == 0 and abs(rect.x - tx) <= 1 and abs(rect.y - ty) <= 1:
+            return 0
+        if direction == "RIGHT":
+            return c * TILE - rect.right
+        if direction == "LEFT":
+            return rect.left - (c + 1) * TILE
+        if direction == "UP":
+            return rect.top - (r + 1) * TILE
+        return r * TILE - rect.bottom
 
     def cell_topleft(self, ent, c, r):
         """Where an entity's rect goes to sit in a cell: centered, on the cell's floor."""
@@ -528,6 +690,7 @@ class Game:
         return out
 
     def reset(self):
+        self.won = False
         self.grid = [list(row) for row in self.level]
         self.tiles, self.others, self.spawned = {}, [], []
         for r, row in enumerate(self.level):
@@ -603,7 +766,7 @@ class Game:
             a.contacts.extend(self.tiles_in(a.rect.inflate(2, 2)))
 
     def update(self):
-        if self.menu is not None:
+        if self.menu is not None or self.won:
             return
         p = self.player
         self.input.held = pygame.key.get_pressed()
@@ -624,8 +787,12 @@ class Game:
         if dead_tiles:
             self.solids = [t.rect for t in self.tiles.values() if t.solid]
 
+        solid_ents = [e for e in self.entities() if e.solid]
         for ent in self.entities():
-            ent.move(self.solids)
+            if solid_ents:                # solid entities are walls for pixel movers
+                ent.move(self.solids + [o.rect for o in solid_ents if o is not ent])
+            else:
+                ent.move(self.solids)
         self.others += self.spawned
         self.spawned = []
         self.update_camera()
@@ -645,20 +812,38 @@ class Game:
         for t in self.tiles.values():
             if self.on_screen(t.rect):
                 img = t.image
-                if t.top_image is not None and not self.cell_solid(t.c, t.r - 1):
+                if t.top_image is not None and not self.tile_solid(t.c, t.r - 1):
                     img = t.top_image
                 screen.blit(img, (t.rect.x - cx, t.rect.y - cy))
         for e in self.others:
             if self.on_screen(e.rect):
                 e.draw(screen, self.cam)
         self.player.draw(screen, self.cam)
-        hud = f"{self.world_name}   Deaths: {self.deaths}   (P: worlds, R: reload)"
+        hud = f"{self.world_name}   Deaths: {self.deaths}{self.hud_vars()}   (P: worlds, R: reload)"
         screen.blit(font.render(hud, True, (0, 0, 0)), (10, 8))
+        if self.won:
+            banner = font.render("Cleared!   R: play again   P: worlds", True, (255, 255, 255))
+            box = banner.get_rect(center=(SCREEN_W // 2, SCREEN_H // 2)).inflate(40, 24)
+            pygame.draw.rect(screen, (30, 120, 50), box, border_radius=8)
+            screen.blit(banner, banner.get_rect(center=box.center))
         if self.message_timer:
             self.message_timer -= 1
             screen.blit(font.render(self.message, True, (120, 0, 0)), (10, 34))
         if self.menu is not None:
             self.draw_menu(screen, font)
+
+    def hud_vars(self):
+        """[type: hud=a b]: show those vars of the first entity of that type."""
+        parts = []
+        for kind, opts in self.rules.options.items():
+            names = opts.get("hud")
+            ent = next((e for e in self.entities() if e.kind == kind and not e.dead), None)
+            if not names or ent is None:
+                continue
+            for n in names:
+                v = rules.get_var(ent, self, n)
+                parts.append(f"{n}: {int(v) if v == int(v) else round(v, 1)}")
+        return ("   " + "   ".join(parts)) if parts else ""
 
     def draw_menu(self, screen, font):
         worlds = list_worlds()

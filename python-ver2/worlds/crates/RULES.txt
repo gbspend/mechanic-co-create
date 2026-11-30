@@ -1,0 +1,36 @@
+# CRATES: a push-block puzzle on the grid. Push every crate onto a goal; it
+# turns green there. One crate at a time, push only. R restarts.
+# Shows off: STEP / BLOCKED / AT on the grid, solid entities, BECOME, COUNT, WIN.
+# Vocabulary reference: the base RULES.txt (two folders up).
+
+BIND up:    UP W
+BIND down:  DOWN S
+BIND left:  LEFT A
+BIND right: RIGHT D
+BUFFER up down left right: 8
+
+[_tile: sprite=wall]
+[goal: tile, solid=0]
+
+[player: hud=moves]
+# A press faces that way and sets go for this frame...
+BUTTON_PRESS(up)    & !STEPPING -> FACE(UP), SET(go, 1)
+BUTTON_PRESS(down)  & !STEPPING -> FACE(DOWN), SET(go, 1)
+BUTTON_PRESS(left)  & !STEPPING -> FACE(LEFT), SET(go, 1)
+BUTTON_PRESS(right) & !STEPPING -> FACE(RIGHT), SET(go, 1)
+# ...then push the crate ahead, if the cell beyond it is free (FACING is always
+# the player's, even inside c(...)). Crates and green crates both carry the
+# pushable var (BECOME keeps vars)...
+CHECK(go == 1) & !STEPPING & AT(FACING, c) & c(CHECK(pushable == 1)) & !c(BLOCKED(FACING)) -> c(STEP(FACING, 6)), STEP(FACING, 6), ADD(moves, 1)
+# ...or walk into an empty cell.
+CHECK(go == 1) & !STEPPING & !BLOCKED(FACING) -> STEP(FACING, 6), ADD(moves, 1)
+AUTO -> SET(go, 0)
+
+COUNT(crate == 0) -> WIN
+
+[crate: solid=1]
+START -> SET(pushable, 1)
+!STEPPING & AT(HERE, g) & IS(g, goal) -> BECOME(crate_done)
+
+[crate_done: solid=1]
+STEPPING -> BECOME(crate)          # pushed: it's loose again until it stops on a goal

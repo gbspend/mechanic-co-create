@@ -1,0 +1,22 @@
+// Maze: eat every dot. Ghosts chase you; a big pellet turns them blue so you can eat them.
+// Turns can be pressed early: the press waits for the corridor (BUFFER in RULES.txt).
+// Map: '#' wall, '.' empty, P player, o dot, * power pellet, X ghost, H ghost house.
+LEGEND o: dot
+LEGEND *: pellet
+LEGEND X: ghost
+LEGEND H: house
+#########################
+#ooooooooooo#ooooooooooo#
+#*###o####o###o####o###*#
+#ooooooooooooooooooooooo#
+#o###o#o#########o#o###o#
+#ooooo#oooo###oooo#ooooo#
+#####o####.#.#.####o#####
+#####o#..X..H..X..#o#####
+#####o#.#########.#o#####
+#ooooooooooooooooooooooo#
+#o###o####o###o####o###o#
+#*oo#oooooooPooooooo#oo*#
+###o#o#o#########o#o#o###
+#ooooo#ooooooooooo#ooooo#
+#########################

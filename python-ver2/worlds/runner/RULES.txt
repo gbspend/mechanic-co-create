@@ -6,12 +6,14 @@
 
 BIND jump: SPACE W UP Z K
 
+COYOTE player: 8
+
 [brick: tile, sprite=brick]
 [spike: tile, sprite=spikes]
 
 [player]
 START -> FACE(RIGHT)
-WALL_AHEAD -> TURN
+BLOCKED(FACING) & ON_GROUND -> TURN
 BUTTON_PRESS(A) -> FACE(LEFT)
 BUTTON_PRESS(D) -> FACE(RIGHT)
 BUTTON_PRESS(X) -> TURN
@@ -23,12 +25,12 @@ BUTTON_HELD(jump) & RISING -> ADD(_yvel, 0.3)
 AUTO -> CLAMP(_yvel, -12, 100)
 
 # Head-butt: bricks we hit from underneath break
-COLLIDE(t) & IS(t, brick) & t(FROM_BELOW(self)) -> t(DIE)
+COLLIDE(t) & IS(t, brick) & t(FROM(self, DOWN)) -> t(DIE)
 
 # Spikes kill, but not while any part of your feet is still over a non-spike
-# tile (edge forgiveness). FROM_ABOVE keeps walls beside you from counting.
+# tile (edge forgiveness). FROM(self, UP) keeps walls beside you from counting.
 AUTO -> SET(safe, 0)
-COLLIDE(t) & IS(t, _tile) & !IS(t, spike) & t(FROM_ABOVE(self)) -> SET(safe, 1)
+COLLIDE(t) & IS(t, _tile) & !IS(t, spike) & t(FROM(self, UP)) -> SET(safe, 1)
 COLLIDE(t) & IS(t, spike) & CHECK(safe == 0) -> DIE
 
 FELL_OUT -> DIE
@@ -37,25 +39,25 @@ FELL_OUT -> DIE
 START -> FACE(LEFT)
 AUTO -> ADD(_yvel, -0.6), CLAMP(_yvel, -12, 100)
 LEDGE_AHEAD -> TURN
-WALL_AHEAD -> TURN
+BLOCKED(FACING) -> TURN
 AUTO -> WALK(1)
 # Spotted you: face you and sprint. This overrides the TURNs above, so a
 # chasing chaser runs off ledges, and hops when a wall is in its way.
 NEAR(e, 260) & IS(e, player) -> FACE_TOWARD(e), WALK(2.6)
-WALL_AHEAD & ON_GROUND -> ADD(_yvel, 8)
+BLOCKED(FACING) & ON_GROUND -> ADD(_yvel, 8)
 
-COLLIDE(e) & IS(e, player) & e(FALLING) & FROM_ABOVE(e) -> DIE, e(SET(_yvel, 12))
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 12))
 COLLIDE(e) & IS(e, player) -> e(DIE)
 FELL_OUT -> DIE
 
 [walker]
 START -> FACE(LEFT)
 AUTO -> ADD(_yvel, -0.6), CLAMP(_yvel, -12, 100)
-WALL_AHEAD -> TURN
+BLOCKED(FACING) -> TURN
 LEDGE_AHEAD -> TURN
 AUTO -> WALK(1.2)
 
-COLLIDE(e) & IS(e, player) & e(FALLING) & FROM_ABOVE(e) -> DIE, e(SET(_yvel, 12))
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 12))
 COLLIDE(e) & IS(e, player) -> e(DIE)
 FELL_OUT -> DIE
 
@@ -63,5 +65,5 @@ FELL_OUT -> DIE
 START -> ADD(_yvel, -2.8)
 AUTO -> SPRING_Y(0.0016)
 
-COLLIDE(e) & IS(e, player) & e(FALLING) & FROM_ABOVE(e) -> DIE, e(SET(_yvel, 12))
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 12))
 COLLIDE(e) & IS(e, player) -> e(DIE)

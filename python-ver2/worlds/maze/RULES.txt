@@ -1,0 +1,46 @@
+# MAZE: eat every dot while ghosts hunt you. A power pellet turns them blue
+# for 7 seconds: eat them then. Press a turn early and it waits for the opening.
+# Shows off: grid STEP + BUFFER, PATH_STEP, BECOME, COUNT, WIN, hud.
+# Vocabulary reference: the base RULES.txt (two folders up).
+
+BIND up:    UP W
+BIND down:  DOWN S
+BIND left:  LEFT A
+BIND right: RIGHT D
+BUFFER up down left right: 40
+
+[_tile: sprite=wall]
+[dot]
+[pellet]
+
+[player: hud=score]
+# A press turns you as soon as that way is open (STEP faces you that way);
+# then you keep going the way you face.
+BUTTON_PRESS(up)    & !STEPPING & !BLOCKED(UP)    -> STEP(UP, 8)
+BUTTON_PRESS(down)  & !STEPPING & !BLOCKED(DOWN)  -> STEP(DOWN, 8)
+BUTTON_PRESS(left)  & !STEPPING & !BLOCKED(LEFT)  -> STEP(LEFT, 8)
+BUTTON_PRESS(right) & !STEPPING & !BLOCKED(RIGHT) -> STEP(RIGHT, 8)
+!STEPPING & !BLOCKED(FACING) -> STEP(FACING, 8)
+
+COLLIDE(d) & IS(d, dot)    -> d(DIE), ADD(score, 10)
+COLLIDE(d) & IS(d, pellet) -> d(DIE), ADD(score, 50), SET(power, 420)
+CHECK(power > 0) -> ADD(power, -1)
+COUNT(dot == 0) & COUNT(pellet == 0) -> WIN
+
+[ghost]
+# Wait a bit, then: 70% of steps head for you by the shortest path, the rest wander.
+START -> COOLDOWN(wait, RANDOM(60, 240))
+NEAREST(p, player) & p(CHECK(power > 0)) -> BECOME(scared)
+!STEPPING & READY(wait) -> SET(roll, RANDOM(0, 1))
+!STEPPING & READY(wait) & CHECK(roll < 0.7) & NEAREST(p, player) -> PATH_STEP(p, 11)
+!STEPPING & READY(wait) -> STEP(RANDOM_DIR, 11)
+COLLIDE(p) & IS(p, player) -> p(DIE)
+
+[scared]
+NEAREST(p, player) & p(CHECK(power <= 0)) -> BECOME(ghost)
+!STEPPING -> STEP(RANDOM_DIR, 16)
+COLLIDE(p) & IS(p, player) -> DIE, p(ADD(score, 200))
+
+[house: sprite=none]
+# Sends out a new ghost now and then while fewer than 3 roam
+AUTO(300) & COUNT(ghost < 3) & COUNT(scared == 0) -> SPAWN(ghost)

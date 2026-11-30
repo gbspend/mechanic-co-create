@@ -7,6 +7,9 @@
 #                                            that uses it (default 6). The names share one slot:
 #                                            pressing one cancels the others' waiting presses.
 #                                            e.g. BUFFER up down left right: 60  (maze-style turns)
+#   COYOTE type type ...: frames             how long these types still count as ON_GROUND after
+#                                            walking off a ledge (default: player 6, others 0).
+#                                            e.g. COYOTE player: 10    COYOTE player: 0 (off)
 #   [type]                                   rules for an entity type: player, walker, flyer, bullet
 #   [type: option, option=value]             the same, with options (see Types below)
 #   TRIGGER & TRIGGER -> EFFECT, EFFECT      all triggers true -> run effects in order
@@ -40,17 +43,23 @@
 #
 # Types: every [type] in this file, plus the engine's own:
 #   _tile                      the plain '#' tiles. IS(e, _tile) is true for ANY tile type.
+#                              [_tile: sprite=wall] changes their art (sprite= is its only option).
 # Level LEGEND lines place types by letter (P player, G walker, F flyer built in).
 # Section options:
 #   sprite=NAME                art from the sprite library: player walker flyer bullet
-#                              turret orb spikes ground brick water. Default: the
-#                              sprite named like the type, else a pink square.
+#                              turret orb spikes ground brick water wall goal crate
+#                              crate_done dot pellet ghost scared spark none (invisible).
+#                              Default: the sprite named like the type, else a pink square.
 #   hitbox=N                   hitbox size relative to the sprite, centered: 0.5 half, 1.2 bigger (entities only)
 #   tile                       a tile type: sits in a grid cell, never moves, has no rules.
 #                              Other rules see it with COLLIDE / IS; t(DIE) breaks one.
 #   solid=0                    (tiles) drawn and touchable, but doesn't block movement
+#   solid=1                    (entities) blocks STEP and BLOCKED like a wall, and stops
+#                              pixel movers. Default: tiles solid, entities not.
+#   hud=VAR VAR ...            show these vars of the first entity of this type on the HUD
 #   e.g.  [chaser: sprite=walker, hitbox=0.6]    [brick: tile, sprite=brick]
-# Any non-tile [type] can be SPAWNed.
+#         [crate: solid=1]    [player: hud=score hp]
+# Any non-tile [type] except player can be SPAWNed or BECOME.
 #
 # Each frame: the game senses contacts, then every entity runs its rules top to
 # bottom (player first), then everything moves and collides with tiles.
@@ -66,9 +75,8 @@
 #   BUTTON_PRESS(b)            b went down this frame
 #   BUTTON_HELD(b)             b is down
 #   BUTTON_RELEASE(b)          b went up this frame
-#   ON_GROUND  IN_AIR          standing on a tile, or not
+#   ON_GROUND                  standing on a tile (!ON_GROUND: in the air)
 #   RISING  FALLING            moving up, or down
-#   WALL_AHEAD                 a tile directly in front (facing direction)
 #   LEDGE_AHEAD                on the ground, with no floor in front
 #   FELL_OUT                   fell below the bottom of the level
 #   READY(timer)               timer (set by COOLDOWN) has run out
@@ -78,16 +86,24 @@
 #   NEAR(e, d)                 e = each entity within d pixels (center to center)
 #   OWNER(o)                   o = whoever SPAWNed this entity (or the owner it was given)
 #   IS(e, type)                e is of that entity type
-#   FROM_ABOVE(e)              e's feet were above our hitbox top last frame (e landed on us)
-#   FROM_BELOW(e)              e's head was below our hitbox bottom last frame (e hit us from under)
+#   FROM(e, dir)               e came at us from that side last frame: FROM(e, UP) = e landed
+#                              on us, DOWN = hit us from under, LEFT / RIGHT = from the side
 #   BLOCKED(dir)               the next grid cell UP / DOWN / LEFT / RIGHT holds a solid tile
+#                              or solid entity, and we're up against it (pixel movers: about
+#                              touching). BLOCKED(FACING) -> TURN turns around at walls.
+#                              Any dir can also be FACING (self's facing, even inside e(...))
+#                              or RANDOM_DIR.
 #   STEPPING                   in the middle of a STEP glide
+#   AT(dir, e)                 e = each tile or entity in the next grid cell that way; HERE
+#                              means our own cell. A gliding entity is in the cell it's entering.
+#   NEAREST(e, type)           e = the closest entity of that type (if any)
+#   COUNT(type == n)           how many of that type exist (entities or tiles); also < <= > >= !=
 #
 # Effects
 #   SET  ADD  SCALE  CLAMP     change a var (see Vars above), e.g. ADD(_yvel, -0.6)
 #   WALK(speed)                set x velocity to speed in the facing direction
 #   SPRING_Y(k)                accelerate toward spawn height (k = stiffness)
-#   FACE(LEFT | RIGHT)  FACE_TOWARD(e)  TURN
+#   FACE(dir)  FACE_TOWARD(e)  TURN    set FACING (UP / DOWN keep the sprite's side); TURN reverses it
 #   STAND_ON(e)                stand on top of e like floor (counts as ON_GROUND, rides e's motion)
 #   SPAWN(type, owner)         new entity just in front of us, facing our way; owner is
 #                              optional (default self) and readable with OWNER(o)
@@ -95,11 +111,16 @@
 #   DIE                        remove this entity (for the player: restart the level)
 #   STEP(dir)  STEP(dir, n)    move one grid cell UP / DOWN / LEFT / RIGHT unless it's solid,
 #                              lining up with our cell first. With n: glide there over n
-#                              frames (velocity ignored meanwhile). LEFT / RIGHT also face.
+#                              frames (velocity ignored meanwhile). Also faces that way.
 #                              Grid and pixel movement mix freely: STEP is just an effect.
+#   PATH_STEP(e)  PATH_STEP(e, n)   STEP along a shortest grid path to e (around solid cells)
+#   MOVE_TOWARD(e, speed)      set velocity straight at e, in any direction (top-down chasing)
+#   BECOME(type)               turn into another type: its rules, sprite and options; keeps
+#                              position, vars and timers. Age restarts (START runs again).
+#   WIN                        the world is cleared: play stops, R replays, P picks a world
 
 #Some combinations to try, edited in RULES.txt and reloaded with R:
-#- Breakable bricks (in [player]): COLLIDE(t) & IS(t, _tile) & t(FROM_BELOW(self)) -> t(DIE)
+#- Breakable bricks (in [player]): COLLIDE(t) & IS(t, _tile) & t(FROM(self, DOWN)) -> t(DIE)
 #- Enemies bounce off each other (in [walker]): COLLIDE(e) & IS(e, walker) -> TURN
 #- Turret walker (in [walker]): NEAR(e, 300) & IS(e, player) & AUTO(60) -> FACE_TOWARD(e), SPAWN(bullet)
 #- Bullets break bricks (in [bullet], above its _tile line): COLLIDE(t) & IS(t, _tile) -> t(DIE), DIE
@@ -138,13 +159,13 @@ COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & !IS(o, player) -> DIE, b(DIE)
 # Patrol: walk forward, turn around at walls and ledges
 START -> FACE(LEFT)
 AUTO -> ADD(_yvel, -0.6), CLAMP(_yvel, -12, 100)
-WALL_AHEAD -> TURN
+BLOCKED(FACING) -> TURN
 LEDGE_AHEAD -> TURN
 AUTO -> WALK(1.2)
 
 # Combat
 COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & IS(o, player) -> DIE, b(DIE)
-COLLIDE(e) & IS(e, player) & e(FALLING) & FROM_ABOVE(e) -> DIE, e(SET(_yvel, 8))
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 8))
 COLLIDE(e) & IS(e, player) -> e(DIE)
 FELL_OUT -> DIE
 
@@ -156,7 +177,7 @@ AUTO -> SPRING_Y(0.0016)
 
 # Combat
 COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & IS(o, player) -> DIE, b(DIE)
-COLLIDE(e) & IS(e, player) & e(FALLING) & FROM_ABOVE(e) -> DIE, e(SET(_yvel, 8))
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 8))
 COLLIDE(e) & IS(e, player) -> e(DIE)
 
 [bullet]
