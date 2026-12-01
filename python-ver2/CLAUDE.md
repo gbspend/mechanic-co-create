@@ -19,6 +19,8 @@ Mechanics come from rules (`TRIGGER & TRIGGER -> EFFECT, EFFECT`), not code.
 - `level.txt`: `#` tile, `.` empty, letters via `LEGEND X: type` (built in P, G, F), `//` comments, one player.
 - `rules.py`: parser, matcher, vocabulary (`@trigger`/`@effect`; annotations drive load-time checks).
 - `engine.py`: engine, sprite library (`SPRITES`), worlds menu.
+- `docs/RULES_REFERENCE.md` (world-author reference) and `docs/sprites.png` (sprite sheet):
+  keep in sync with `rules.py` / `SPRITES` like the base header.
 - `base_plat.py`: frozen original. **Never modify.**
 
 ## Engine

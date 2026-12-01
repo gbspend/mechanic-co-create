@@ -1,0 +1,139 @@
+#
+### 7. Recipes for the newer sprites
+#
+#These are sketches, not tested worlds. Playtest them and tune the numbers.
+#`BIND` lines, gravity and the other basics are as in the base `RULES.txt`.
+#
+#**Hearts and health**
+#```
+#[player: hud=hp]
+#START -> SET(hp, 3)
+#...
+#[heart]
+#COLLIDE(e) & IS(e, player) -> e(ADD(hp, 1)), DIE
+#```
+#
+#**Key and door** (the door is a solid tile, so the player stops right against it and touches it)
+#```
+#[door: tile]
+#[key]
+#COLLIDE(e) & IS(e, player) -> e(ADD(keys, 1)), DIE
+#[player: hud=keys]
+#COLLIDE(d) & IS(d, door) & CHECK(keys > 0) -> d(DIE), ADD(keys, -1), CLAMP(keys, 0, 99)
+#```
+#A door two tiles tall opens with one key, because both tiles match in the same frame.
+#
+#
+#**Ladder** (put this after the player's gravity rules so it overrides them)
+#```
+#BIND climb: UP W
+#[ladder: tile, solid=0]
+#[player]
+#COLLIDE(l) & IS(l, ladder) & BUTTON_HELD(climb) -> SET(_yvel, 3)
+#```
+#
+#**Moving platform** #COLLISION -> TURNAROUND DOENS'T ALWAYS WORK
+#```
+#[platform]
+#AUTO -> WALK(1)
+#BLOCKED(FACING) -> TURN
+#[player]            # after gravity
+#
+#```
+#
+#**Thrown bomb and explosion**
+#```
+#[player]
+#BUTTON_PRESS(shoot) & READY(throw) -> SPAWN(bomb), COOLDOWN(throw, 40)
+#[bomb]
+#START -> SET(_yvel, 6)
+#AUTO -> WALK(3), ADD(_yvel, -0.4)
+#COLLIDE(t) & IS(t, _tile) -> BECOME(explosion)
+#AFTER(90) -> BECOME(explosion)
+#[explosion]
+#AUTO -> SET(_xvel, 0), SET(_yvel, 0)
+#COLLIDE(e) & IS(e, walker) -> e(DIE)
+#AFTER(15) -> DIE
+#```
+#
+
+BIND left:  LEFT A
+BIND right: RIGHT D
+BIND jump:  SPACE W UP Z K
+BIND shoot: J X
+
+[player: hud=score]
+# Walk: no momentum, speed is set fresh each frame
+AUTO -> SET(_xvel, 0)
+BUTTON_HELD(left)  -> ADD(_xvel, -4), FACE(LEFT)
+BUTTON_HELD(right) -> ADD(_xvel, 4), FACE(RIGHT)
+
+# Jump
+BUTTON_PRESS(jump) & ON_GROUND -> SET(_yvel, 10)
+#Experiment worked! LEDGE_AHEAD & ON_GROUND -> ADD(_yvel, 10)
+
+# Gravity, halved while rising with jump held (hold to jump higher)
+AUTO -> ADD(_yvel, -0.6)
+BUTTON_HELD(jump) & RISING -> ADD(_yvel, 0.3)
+AUTO -> CLAMP(_yvel, -12, 100)
+
+COLLIDE(p) & IS(p, platform) & p(FROM(self, UP)) & !RISING -> STAND_ON(p)
+
+# Shoot
+BUTTON_PRESS(shoot) & READY(shoot) -> SPAWN(bullet, self), COOLDOWN(shoot, 15)
+
+# Dying: pits, and bullets fired by anyone but a player
+FELL_OUT -> DIE
+COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & !IS(o, player) -> DIE, b(DIE)
+COLLIDE(t) & IS(t, lava) -> DIE
+
+[coin]
+COLLIDE(e) & IS(e, player) -> e(ADD(score, 1)), DIE
+
+[spring]
+COLLIDE(e) & IS(e, player) & e(FALLING) -> e(SET(_yvel, 15))
+
+[platform]
+AUTO -> WALK(1)
+BLOCKED(FACING) -> TURN
+
+[flag]
+COLLIDE(e) & IS(e, player) -> WIN
+
+[slime]
+AUTO -> ADD(_yvel, -0.6), CLAMP(_yvel, -12, 100)
+ON_GROUND -> SET(_xvel, 0)
+NEAREST(p, player) & ON_GROUND & READY(hop) -> FACE_TOWARD(p), SET(_yvel, 8), WALK(2), COOLDOWN(hop, RANDOM(60, 120))
+COLLIDE(e) & IS(e, player) -> e(DIE)
+
+[walker]
+# Patrol: walk forward, turn around at walls and ledges
+START -> FACE(LEFT)
+AUTO -> ADD(_yvel, -0.6), CLAMP(_yvel, -12, 100)
+BLOCKED(FACING) -> TURN
+LEDGE_AHEAD -> TURN
+AUTO -> WALK(1.2)
+
+# Combat
+COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & IS(o, player) -> DIE, b(DIE)
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 8))
+COLLIDE(e) & IS(e, player) -> e(DIE)
+FELL_OUT -> DIE
+
+[flyer]
+# Bob up and down around the spawn point. The spring makes a smooth swing:
+# height = push / sqrt(k) = 2.8 / 0.04 = 70 px, one cycle = 2*pi / sqrt(k) frames.
+START -> ADD(_yvel, -2.8)
+AUTO -> SPRING_Y(0.0016)
+
+# Combat
+COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & IS(o, player) -> DIE, b(DIE)
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 8))
+COLLIDE(e) & IS(e, player) -> e(DIE)
+
+[bullet]
+# Fly straight, vanish on walls or after 45 frames (450 px at speed 10).
+# Hitting things is up to the target's rules (see the bullet lines above).
+AUTO -> WALK(10)
+COLLIDE(t) & IS(t, _tile) -> DIE
+AFTER(45) -> DIE

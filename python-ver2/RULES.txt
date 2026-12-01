@@ -46,9 +46,12 @@
 #                              [_tile: sprite=wall] changes their art (sprite= is its only option).
 # Level LEGEND lines place types by letter (P player, G walker, F flyer built in).
 # Section options:
-#   sprite=NAME                art from the sprite library: player walker flyer bullet
-#                              turret orb spikes ground brick water wall goal crate
-#                              crate_done dot pellet ghost scared spark none (invisible).
+#   sprite=NAME                art from the sprite library (reference image: docs/sprites.png):
+#                              characters: player walker flyer slime turret ghost scared
+#                              shots/props: bullet orb spark bomb explosion spikes spring platform
+#                              pickups: coin heart key dot pellet flag
+#                              tiles: ground brick water wall goal door ladder lava crate crate_done
+#                              none (invisible).
 #                              Default: the sprite named like the type, else a pink square.
 #   hitbox=N                   hitbox size relative to the sprite, centered: 0.5 half, 1.2 bigger (entities only)
 #   tile                       a tile type: sits in a grid cell, never moves, has no rules.

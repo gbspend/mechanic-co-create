@@ -216,6 +216,141 @@ def make_orb_sprite(frame):
     return surf
 
 
+def make_slime_sprite(frame):
+    """Hopping blob; frame 1 is squashed (same 28x20 canvas, so the rect doesn't change)."""
+    surf = pygame.Surface((28, 20), pygame.SRCALPHA)
+    body = pygame.Rect(0, 6, 28, 14) if frame else pygame.Rect(3, 0, 22, 20)
+    green = (90, 200, 90)
+    pygame.draw.ellipse(surf, green, body)
+    pygame.draw.rect(surf, green, (body.x, body.centery, body.w, body.bottom - body.centery))  # flat base
+    pygame.draw.circle(surf, (200, 255, 200), (body.x + 6, body.y + 5), 2)                  # shine
+    for ex in (body.centerx - 7, body.centerx + 2):
+        pygame.draw.ellipse(surf, (255, 255, 255), (ex, body.y + 5, 5, 6))
+        pygame.draw.rect(surf, (0, 0, 0), (ex + 2, body.y + 7, 2, 3))
+    return surf
+
+
+def make_bomb_sprite(frame):
+    surf = pygame.Surface((20, 22), pygame.SRCALPHA)
+    pygame.draw.circle(surf, (40, 40, 50), (9, 13), 9)                         # body
+    pygame.draw.circle(surf, (120, 120, 140), (6, 10), 2)                      # shine
+    pygame.draw.rect(surf, (90, 90, 100), (7, 2, 5, 3))                        # cap
+    pygame.draw.line(surf, (170, 130, 80), (11, 3), (15, 1), 2)                # fuse
+    pygame.draw.circle(surf, (255, 220, 60) if frame else (255, 120, 40), (16, 2), 2 if frame else 1)
+    return surf
+
+
+def make_explosion_sprite(frame):
+    """Three growing frames; loops, so rules end it (e.g. AFTER(15) -> DIE)."""
+    surf = pygame.Surface((32, 32), pygame.SRCALPHA)
+    r = (7, 12, 15)[frame]
+    if frame == 2:
+        pygame.draw.circle(surf, (130, 120, 115), (16, 16), r)                 # smoke edge
+        r -= 3
+    pygame.draw.circle(surf, (255, 130, 30), (16, 16), r)
+    pygame.draw.circle(surf, (255, 230, 90), (16, 16), r * 2 // 3)
+    return surf
+
+
+def make_coin_sprite(frame):
+    """Four frames of a spinning coin."""
+    surf = pygame.Surface((16, 16), pygame.SRCALPHA)
+    w = (14, 10, 4, 10)[frame]
+    r = pygame.Rect(0, 1, w, 14)
+    r.centerx = 8
+    pygame.draw.ellipse(surf, (240, 190, 40), r)
+    if w > 6:
+        pygame.draw.ellipse(surf, (255, 230, 110), r.inflate(-6, -6))
+    pygame.draw.ellipse(surf, (150, 100, 10), r, 1)
+    return surf
+
+
+def make_heart_sprite():
+    surf = pygame.Surface((18, 16), pygame.SRCALPHA)
+    red = (225, 40, 70)
+    pygame.draw.circle(surf, red, (5, 5), 5)
+    pygame.draw.circle(surf, red, (13, 5), 5)
+    pygame.draw.polygon(surf, red, [(0, 6), (18, 6), (9, 15)])
+    pygame.draw.circle(surf, (255, 170, 180), (5, 4), 2)
+    return surf
+
+
+def make_key_sprite():
+    surf = pygame.Surface((22, 12), pygame.SRCALPHA)
+    gold = (245, 200, 50)
+    pygame.draw.circle(surf, gold, (5, 6), 5)                                  # bow
+    pygame.draw.circle(surf, (0, 0, 0, 0), (5, 6), 2)                          # hole
+    pygame.draw.rect(surf, gold, (9, 4, 13, 3))                                # shaft
+    pygame.draw.rect(surf, gold, (16, 7, 2, 4))                                # teeth
+    pygame.draw.rect(surf, gold, (20, 7, 2, 3))
+    return surf
+
+
+def make_flag_sprite(frame):
+    """Checkpoint / goal flag on a pole, one tile tall."""
+    surf = pygame.Surface((24, 32), pygame.SRCALPHA)
+    pygame.draw.rect(surf, (90, 90, 100), (2, 3, 3, 29))                       # pole
+    pygame.draw.circle(surf, (250, 220, 80), (3, 3), 3)
+    f = 2 if frame else 0
+    pygame.draw.polygon(surf, (60, 200, 90), [(5, 5), (13, 3 + f), (22, 5), (22, 16), (13, 14 + f), (5, 16)])
+    return surf
+
+
+def make_spring_sprite():
+    """Bounce pad, half a tile tall (offset puts it on the cell floor)."""
+    surf = pygame.Surface((32, 16), pygame.SRCALPHA)
+    pygame.draw.rect(surf, (90, 90, 100), (2, 12, 28, 4))                      # base
+    pygame.draw.lines(surf, (190, 190, 200), False, [(9, 12), (23, 10), (9, 8), (23, 6), (9, 4)], 2)
+    pygame.draw.rect(surf, (220, 50, 50), (0, 0, 32, 4), border_radius=2)      # pad
+    return surf
+
+
+def make_platform_sprite():
+    """Two tiles wide and thin: a ride-on platform (STAND_ON)."""
+    surf = pygame.Surface((2 * TILE, 12))
+    surf.fill((150, 150, 165))
+    pygame.draw.rect(surf, (205, 205, 220), (0, 0, 2 * TILE, 3))
+    for x in (6, 2 * TILE - 7):
+        pygame.draw.circle(surf, (80, 80, 95), (x, 7), 2)
+    pygame.draw.rect(surf, (0, 0, 0), surf.get_rect(), 1)
+    return surf
+
+
+def make_door_tile():
+    surf = pygame.Surface((TILE, TILE))
+    surf.fill((125, 78, 38))
+    for x in (10, 21):
+        pygame.draw.line(surf, (90, 55, 25), (x, 0), (x, TILE), 2)             # planks
+    pygame.draw.circle(surf, (20, 20, 20), (16, 14), 3)                        # keyhole
+    pygame.draw.polygon(surf, (20, 20, 20), [(15, 15), (17, 15), (18, 21), (14, 21)])
+    pygame.draw.rect(surf, (70, 70, 80), surf.get_rect(), 3)                   # frame
+    return surf
+
+
+def make_ladder_tile():
+    surf = pygame.Surface((TILE, TILE), pygame.SRCALPHA)
+    wood = (170, 120, 60)
+    for x in (5, 23):
+        pygame.draw.rect(surf, wood, (x, 0, 4, TILE))                          # rails
+    for y in (4, 12, 20, 28):
+        pygame.draw.rect(surf, wood, (9, y, 14, 3))                            # rungs
+    return surf
+
+
+def make_lava_tile(top=False):
+    """top: the variant with a bright surface, drawn when nothing solid sits above."""
+    surf = pygame.Surface((TILE, TILE), pygame.SRCALPHA)
+    surf.fill((210, 60, 20))
+    for x, y, r in ((8, 14, 3), (22, 24, 2), (14, 27, 2), (26, 11, 2)):
+        pygame.draw.circle(surf, (255, 150, 40), (x, y), r)
+    if top:
+        surf.fill((0, 0, 0, 0), (0, 0, TILE, 5))
+        pygame.draw.rect(surf, (255, 200, 60), (0, 5, TILE, 3))
+        for x in (6, 18, 28):
+            pygame.draw.circle(surf, (255, 200, 60), (x, 5), 2)
+    return surf
+
+
 # ---------------------------------------------------------------- entities
 class Entity:
     """Anything with rules: the player and every enemy.
@@ -393,12 +528,27 @@ def build_sprites():
                          flip=[make_turret_sprite(-1)]),
         "orb": sprite([make_orb_sprite(0), make_orb_sprite(1)], anim_rate=12),
         "spikes": sprite([make_spikes_sprite()], hitbox=0.5),
+        "slime": sprite([make_slime_sprite(0), make_slime_sprite(1)], offset=(2, 12), anim_rate=20,
+                        hitbox=HITBOX_SCALE),
+        "bomb": sprite([make_bomb_sprite(0), make_bomb_sprite(1)], offset=(6, 10), anim_rate=6),
+        "explosion": sprite([make_explosion_sprite(i) for i in range(3)], anim_rate=5),
+        # pickups and props
+        "coin": sprite([make_coin_sprite(i) for i in range(4)], offset=(8, 8), anim_rate=8),
+        "heart": sprite([make_heart_sprite()], offset=(7, 8)),
+        "key": sprite([make_key_sprite()], offset=(5, 10)),
+        "flag": sprite([make_flag_sprite(0), make_flag_sprite(1)], offset=(4, 0), anim_rate=15,
+                       flip=[pygame.transform.flip(make_flag_sprite(i), True, False) for i in (0, 1)]),
+        "spring": sprite([make_spring_sprite()], offset=(0, 16)),
+        "platform": sprite([make_platform_sprite()]),
         # tiles (also usable by entities)
         "ground": sprite([make_tile()], top=make_grass_tile()),
         "brick": sprite([make_brick_tile()]),
         "water": sprite([make_water_tile()]),
         "wall": sprite([make_wall_tile()]),
         "goal": sprite([make_goal_tile()]),
+        "door": sprite([make_door_tile()]),
+        "ladder": sprite([make_ladder_tile()]),
+        "lava": sprite([make_lava_tile()], top=make_lava_tile(top=True)),
         # top-down pieces
         "crate": sprite([make_crate_sprite(False)], offset=(1, 2)),
         "crate_done": sprite([make_crate_sprite(True)], offset=(1, 2)),
