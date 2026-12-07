@@ -97,7 +97,7 @@ A type uses the sprite with its own name. Add `sprite=` to use a different one.
 | `explosion` | 32×32 | 3 | blast, 5 frames each. It loops, so end it: `AFTER(15) -> DIE` |
 | `spikes` | 32×32 | 1 | hazard, hitbox 0.5. Works as a tile too |
 | `spring` | 32×16 | 1 | bounce pad on the cell floor |
-| `platform` | 64×12 | 1 | two tiles wide, for riding (`STAND_ON`) |
+| `platform` | 62×12 | 1 | about two tiles wide, for riding (`STAND_ON`). `BLOCKED` checks from the cell holding an entity's center, so anything 64 px or wider misses walls on its left |
 | `coin` | 16×16 | 4 | spinning pickup |
 | `heart` | 18×16 | 1 | health pickup |
 | `key` | 22×12 | 1 | opens a `door` |

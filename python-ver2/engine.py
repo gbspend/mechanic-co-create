@@ -306,11 +306,16 @@ def make_spring_sprite():
 
 
 def make_platform_sprite():
-    """Two tiles wide and thin: a ride-on platform (STAND_ON)."""
-    surf = pygame.Surface((2 * TILE, 12))
+    """About two tiles wide and thin: a ride-on platform (STAND_ON).
+
+    Narrower than 2 * TILE on purpose: at exactly 64 px its center sits on a
+    cell boundary when it rests against a wall on its left, so cell_of picks
+    the cell one too far right and BLOCKED(LEFT) never fires."""
+    w = 2 * TILE - 2
+    surf = pygame.Surface((w, 12))
     surf.fill((150, 150, 165))
-    pygame.draw.rect(surf, (205, 205, 220), (0, 0, 2 * TILE, 3))
-    for x in (6, 2 * TILE - 7):
+    pygame.draw.rect(surf, (205, 205, 220), (0, 0, w, 3))
+    for x in (6, w - 7):
         pygame.draw.circle(surf, (80, 80, 95), (x, 7), 2)
     pygame.draw.rect(surf, (0, 0, 0), surf.get_rect(), 1)
     return surf
@@ -539,7 +544,7 @@ def build_sprites():
         "flag": sprite([make_flag_sprite(0), make_flag_sprite(1)], offset=(4, 0), anim_rate=15,
                        flip=[pygame.transform.flip(make_flag_sprite(i), True, False) for i in (0, 1)]),
         "spring": sprite([make_spring_sprite()], offset=(0, 16)),
-        "platform": sprite([make_platform_sprite()]),
+        "platform": sprite([make_platform_sprite()], offset=(1, 0)),
         # tiles (also usable by entities)
         "ground": sprite([make_tile()], top=make_grass_tile()),
         "brick": sprite([make_brick_tile()]),

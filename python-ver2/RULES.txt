@@ -151,6 +151,10 @@ AUTO -> ADD(_yvel, -0.6)
 BUTTON_HELD(jump) & RISING -> ADD(_yvel, 0.3)
 AUTO -> CLAMP(_yvel, -12, 100)
 
+#BUTTON_PRESS(jump) & !ON_GROUND & FALLING & COLLIDE(t) & IS(t, _tile) -> SET(_yvel, 2), SET(_xvel, 10)
+#set _xvel conflicts with AUTO -> SET(_xvel, 0)...
+# do we need a state machine?
+
 # Shoot
 BUTTON_PRESS(shoot) & READY(shoot) -> SPAWN(bullet, self), COOLDOWN(shoot, 15)
 
