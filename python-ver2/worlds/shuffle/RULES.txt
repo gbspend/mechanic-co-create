@@ -1,0 +1,45 @@
+# SHUFFLED seed=604817
+# Made by shuffle.py. Rebuild: python shuffle.py --seed 604817
+# Every rule below is random. Edit freely, but shuffling again overwrites it.
+
+BIND left: LEFT A
+BIND right: RIGHT D
+BIND jump: SPACE W UP Z K
+BIND act: X J
+
+[player: hud=hp n]
+BUTTON_HELD(act) & COLLIDE(f) -> ADD(_yvel, -0.559)
+!BUTTON_RELEASE(jump) & BLOCKED(DOWN) -> SET(_xvel, -6.52), SET(_ypos, RANDOM(277, 355)), SCALE(hp, 1.02)
+COLLIDE(f) & COLLIDE(e) -> f(SET(n, 3.17)), SCALE(_xvel, 0.489)
+!BUTTON_HELD(act) & BUTTON_PRESS(act) -> COOLDOWN(cool, 7), CLAMP(_xvel, -2.06, -0.741)
+BUTTON_PRESS(jump) -> ADD(_col, -2)
+BUTTON_PRESS(left) & BUTTON_HELD(act) -> WALK(2.48), TURN, STEP(RANDOM_DIR, 6)
+BUTTON_RELEASE(left) & BUTTON_HELD(right) -> ADD(_xvel, 1.99)
+BUTTON_PRESS(right) & CHECK(hp == 3.1) -> SET(_col, 50), SET(_xvel, 2.81), ADD(_xvel, -3.38)
+
+[flyer: sprite=crate_done]
+AT(DOWN, e) & READY(cool) & READY(tick) -> ADD(_yvel, 0.109)
+AUTO & AFTER(182) -> ADD(_col, -2)
+NEAREST(f, flyer) & COLLIDE(e) & e(FROM(e, DOWN)) -> FACE_TOWARD(f), e(TURN), e(SPAWN(zap))
+AFTER(165) & ON_GROUND -> SET(_yvel, 8.59), WALK(-1.62)
+!ON_GROUND & STEPPING -> BECOME(walker)
+
+[walker: sprite=coin]
+READY(cool) -> CLAMP(_yvel, -9.61, -2.03), ADD(_xvel, 1.35), SET(_xpos, RANDOM(1916, 2526))
+NEAREST(e, walker) -> SCALE(_facing, 0.811), FACE_TOWARD(e), WALK(3.53)
+LEDGE_AHEAD -> WALK(4.41)
+!STEPPING -> BECOME(flyer)
+CHECK(_xvel != 7) -> ADD(_facing, -1.01), SET(hp, 2.67), SET(_yvel, -10.5)
+
+[mote: sprite=coin]
+FELL_OUT -> WALK(-4.23)
+AT(FACING, f) & f(STEPPING) -> SET(hp, 4.42)
+ON_GROUND & COLLIDE(f) -> f(FACE(RIGHT)), SPRING_Y(0.00493)
+FALLING & FELL_OUT & ON_GROUND -> WIN, BECOME(walker), SCALE(_yvel, 0.885)
+FALLING -> STEP(DOWN)
+
+[zap: sprite=flag]
+COLLIDE(e) & OWNER(f) -> e(FACE(RIGHT)), e(SET(n, 3.06)), ADD(hp, 0.061)
+CHECK(_xvel == -3.8) -> SET(_col, 52), BECOME(flyer), CLAMP(_facing, 0.112, 0.93)
+NEAREST(f, mote) & FALLING -> PATH_STEP(f, 13)
+COUNT(flyer >= 0) & AFTER(249) & COLLIDE(e) -> CLAMP(_yvel, -7.21, 9.91), e(STAND_ON(e))

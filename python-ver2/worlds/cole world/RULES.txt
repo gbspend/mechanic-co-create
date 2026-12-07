@@ -1,0 +1,34 @@
+BIND left:  LEFT A
+BIND right: RIGHT D
+BIND jump:  SPACE W UP Z K
+
+[player]
+AUTO -> SET(_xvel,0)
+BUTTON_HELD(left) & READY(kick) -> ADD(_xvel,-4), FACE(LEFT)
+BUTTON_HELD(right) & READY(kick) -> ADD(_xvel, 4), FACE(RIGHT)
+AUTO -> ADD(_yvel, -0.6)
+AUTO -> CLAMP(_yvel, -12, 100)
+
+BUTTON_PRESS(jump) & ON_GROUND -> SET(_yvel, 10)
+BUTTON_HELD(jump) & RISING -> ADD(_yvel, 0.3)
+
+BUTTON_PRESS(jump) & !ON_GROUND & BLOCKED(LEFT) -> SET(_yvel,9), FACE(RIGHT), COOLDOWN(kick, 10)
+BUTTON_PRESS(jump) & !ON_GROUND & BLOCKED(RIGHT) -> SET(_yvel,9), FACE(LEFT), COOLDOWN(kick, 10)
+# For 10 frames after a wall jump, push away from the wall and ignore left/right
+!READY(kick) -> WALK(4)
+
+# Wall slide (optional): pressing into a wall while falling slows the fall
+FALLING & BLOCKED(LEFT)  & BUTTON_HELD(left)  -> CLAMP(_yvel, -1, 100)
+FALLING & BLOCKED(RIGHT) & BUTTON_HELD(right) -> CLAMP(_yvel, -1, 100)
+
+FELL_OUT -> DIE
+
+[walker]
+START -> FACE(LEFT)
+AUTO -> ADD(_yvel, -0.6), CLAMP(_yvel, -12, 100)
+BLOCKED(FACING) -> TURN
+LEDGE_AHEAD -> TURN
+AUTO -> WALK(1.2)
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 8))
+COLLIDE(e) & IS(e, player) -> e(DIE)
+FELL_OUT -> DIE

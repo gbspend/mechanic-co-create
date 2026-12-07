@@ -1,0 +1,58 @@
+BIND left:  LEFT A
+BIND right: RIGHT D
+BIND jump:  SPACE W UP Z K
+BIND shoot: J X
+
+[player]
+# Walk: no momentum, speed is set fresh each frame
+AUTO -> SET(_xvel, 0)
+BUTTON_HELD(left)  -> ADD(_xvel, -4), FACE(LEFT)
+BUTTON_HELD(right) -> ADD(_xvel, 4), FACE(RIGHT)
+
+# Jump
+BUTTON_PRESS(jump) & ON_GROUND -> SET(_yvel, 10)
+#Experiment worked! LEDGE_AHEAD & ON_GROUND -> ADD(_yvel, 10)
+
+# Gravity, halved while rising with jump held (hold to jump higher)
+AUTO -> ADD(_yvel, -0.6)
+BUTTON_HELD(jump) & RISING -> ADD(_yvel, 0.3)
+AUTO -> CLAMP(_yvel, -12, 100)
+
+# Shoot
+BUTTON_PRESS(shoot) & READY(shoot) -> SPAWN(bullet, self), COOLDOWN(shoot, 15)
+
+# Dying: pits, and bullets fired by anyone but a player
+FELL_OUT -> DIE
+COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & !IS(o, player) -> DIE, b(DIE)
+
+[walker]
+# Patrol: walk forward, turn around at walls and ledges
+START -> FACE(LEFT)
+AUTO -> ADD(_yvel, -0.6), CLAMP(_yvel, -12, 100)
+BLOCKED(FACING) -> TURN
+LEDGE_AHEAD -> TURN
+AUTO -> WALK(1.2)
+
+# Combat
+COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & IS(o, player) -> DIE, b(DIE)
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 8))
+COLLIDE(e) & IS(e, player) -> e(DIE)
+FELL_OUT -> DIE
+
+[flyer]
+# Bob up and down around the spawn point. The spring makes a smooth swing:
+# height = push / sqrt(k) = 2.8 / 0.04 = 70 px, one cycle = 2*pi / sqrt(k) frames.
+START -> ADD(_yvel, -2.8)
+AUTO -> SPRING_Y(0.0016)
+
+# Combat
+COLLIDE(b) & IS(b, bullet) & b(OWNER(o)) & IS(o, player) -> DIE, b(DIE)
+COLLIDE(e) & IS(e, player) & e(FALLING) & FROM(e, UP) -> DIE, e(SET(_yvel, 8))
+COLLIDE(e) & IS(e, player) -> e(DIE)
+
+[bullet]
+# Fly straight, vanish on walls or after 45 frames (450 px at speed 10).
+# Hitting things is up to the target's rules (see the bullet lines above).
+AUTO -> WALK(10)
+COLLIDE(t) & IS(t, _tile) -> DIE
+AFTER(45) -> DIE
